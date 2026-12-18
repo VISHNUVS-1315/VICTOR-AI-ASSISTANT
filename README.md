@@ -1,4 +1,4 @@
-# VICTOR — Local Agent v0.2
+# VICTOR — Local Agent v0.2.1
 
 This prototype preserves the approved small ARC Reactor HTML interface and embeds its existing background. It runs as a local web application in the default Windows browser, not a native EXE. Keep it for personal use; the supplied character artwork is not licensed by this project for redistribution.
 
@@ -29,7 +29,7 @@ python agent.py
 Press the mic, speak, and press again (or let 8 seconds elapse). Audio stays on the local server; transcribed text is placed in the input for review, then press send. Recognition language depends on the selected model. Microphone permission is required. Browser mic and Windows TTS were not tested on a Windows host here. No cloud speech service is required. Optional Vosk and its model are not bundled.
 
 ## Data and limitations
-The local history of up to 100 tasks/replies is saved in `%USERPROFILE%\.victor-agent\history.json` (plain text); the last few turns are used as context. Stop the app and remove that file if you want to erase history. Set `VICTOR_WORKSPACE` and `VICTOR_DATA` environment variables to change locations. The server listens only on 127.0.0.1 and uses a random per-process token. Do not expose it publicly or run it as administrator. This is an initial bounded agent, not a full computer-use agent: screenshot understanding, mouse/keyboard automation, broad app control, automatic coding/test/debug loops and permission-gated administrator operations are future modules. The earlier v0.1 Tkinter source remains for reference; the new launcher runs agent.py. No local history or credentials should be committed.
+The local history of up to 100 tasks/replies is saved in `%USERPROFILE%\.victor-agent\history.json` (plain text); the last few turns are used as context. Stop the app and remove that file if you want to erase history. Set `VICTOR_WORKSPACE` and `VICTOR_DATA` environment variables to change locations. The server listens only on 127.0.0.1 and uses a random per-process token. Do not expose it publicly or run it as administrator. This is an initial bounded agent, not a full computer-use agent: screenshot understanding, mouse/keyboard automation, broad app control, automatic coding/test/debug loops and permission-gated administrator operations are future modules. The old Tkinter entry point has been replaced with a compatibility launcher. Both python victor.py and python agent.py now launch the same HTML Arc Reactor interface. The original Tkinter code is available in earlier Git commits. No local history or credentials should be committed.
 
 ## Tests
 `python -m unittest -v test_agent.py` runs local safety and execution tests using a mocked model. A real Ollama model and Windows hardware are required for an end-to-end device test.
@@ -37,3 +37,6 @@ The local history of up to 100 tasks/replies is saved in `%USERPROFILE%\.victor-
 ## Update without ZIP files
 Close the previous VICTOR server (Ctrl+C). Double-click `update-and-launch.bat` in the cloned repository to fast-forward main from origin, run the backend tests, and launch the app. It refuses to update with tracked local changes, does not force-reset, and stops on a pull or test failure. For offline use, run `start-victor.bat` without checking GitHub. For manual updates: `git pull --ff-only origin main`, then `python agent.py`. Updates need internet; inference uses the local Ollama model. Review the repository's changes before running code from it. Personal workspace/history live outside the repo and are not replaced by a pull.
 
+
+## Seeing an old interface?
+Close old VICTOR windows and stop the previous server with Ctrl+C. In this clone, run `git pull --ff-only origin main`, then `start-victor.bat`. Both entry points now launch the final HTML interface. The browser tab title reads `VICTOR — Arc Reactor v0.2.1`; open `http://127.0.0.1:8769/` and press Ctrl+F5 if an old page remains. Avoid launching a desktop shortcut that points to a different folder.

@@ -176,8 +176,12 @@ def main():
         data=json.loads((DATA/'history.json').read_text(encoding='utf-8'))
         if isinstance(data,list):HISTORY.extend(h for h in data[-100:] if isinstance(h,dict))
     except (OSError,ValueError):pass
-    server=ThreadingHTTPServer(('127.0.0.1',PORT),Handler)
-    url=f'http://127.0.0.1:{PORT}/';print(f'VICTOR • {MODEL}\nWorkspace: {WORK}\nOpen {url}\nCtrl+C to stop')
+    try:
+        server=ThreadingHTTPServer(('127.0.0.1',PORT),Handler)
+    except OSError as exc:
+        print(f'Cannot start VICTOR on port {PORT}: {exc}\nClose the previous VICTOR server with Ctrl+C, then launch again.',file=sys.stderr)
+        sys.exit(1)
+    url=f'http://127.0.0.1:{PORT}/';print(f'VICTOR Arc Reactor v0.2.1 • {MODEL}\nWorkspace: {WORK}\nOpen {url}\nCtrl+C to stop')
     if '--no-browser' not in sys.argv:threading.Timer(.5,lambda:webbrowser.open(url)).start()
     try:server.serve_forever()
     except KeyboardInterrupt:pass
