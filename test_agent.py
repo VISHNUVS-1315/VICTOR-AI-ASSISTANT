@@ -1,0 +1,49 @@
+import json,tempfile,unittest,threading,urllib.request,urllib.error
+from pathlib import Path
+from unittest.mock import patch
+import agent
+
+class TestAgent(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        root=Path(self.tmp.name);self.work=root/'workspace';self.work.mkdir()
+        p=patch.multiple(agent,WORK=self.work,DATA=root/'data',PENDING={},HISTORY=[]);p.start();self.addCleanup(p.stop)
+    def test_path_boundaries(self):
+        for path in ('../secret','C:/secret','/secret','a/../../b','a\\..\\b','CON.txt','foo:bar','foo.','a/..'):
+            with self.subTest(path=path),self.assertRaises(ValueError):agent.path_for(path)
+    def test_plan_needs_approval(self):
+        obj={'reply':'Plan','steps':[{'action':'mkdir','path':'demo'},{'action':'write_file','path':'demo/a.txt','content':'hello'}]}
+        with patch.object(agent,'ollama',return_value=agent.validate_plan(obj)):
+            r=agent.plan('Make file')
+        self.assertFalse((self.work/'demo').exists())
+        res=agent.execute(r['plan_id']);self.assertTrue(res['ok']);self.assertEqual((self.work/'demo/a.txt').read_text(),'hello')
+        with self.assertRaises(ValueError):agent.execute(r['plan_id'])
+    def test_no_overwrite(self):
+        p=self.work/'a.txt';p.write_text('original')
+        with self.assertRaises(FileExistsError):agent.run_step({'action':'write_file','path':'a.txt','content':'new'})
+        self.assertEqual(p.read_text(),'original')
+    def test_unapproved_and_invalid_actions(self):
+        with self.assertRaises(ValueError):agent.execute('not-approved')
+        for step in ({'action':'shell','command':'dir'},{'action':'open_app','app':'powershell'},{'action':'read_file','path':'../secret'}):
+            with self.assertRaises(ValueError):agent.validate_plan({'reply':'x','steps':[step]})
+    def test_chat_history(self):
+        with patch.object(agent,'ollama',return_value={'reply':'hello','steps':[]}):r=agent.plan('Hi')
+        self.assertIsNone(r['plan_id']);self.assertEqual(agent.HISTORY[0]['reply'],'hello');self.assertTrue((agent.DATA/'history.json').is_file())
+    def test_stop_on_failure(self):
+        obj={'reply':'plan','steps':[{'action':'read_file','path':'missing'},{'action':'mkdir','path':'never'}]}
+        with patch.object(agent,'ollama',return_value=agent.validate_plan(obj)):r=agent.plan('test')
+        self.assertFalse(agent.execute(r['plan_id'])['ok']);self.assertFalse((self.work/'never').exists())
+    def test_http_integration(self):
+        server=agent.ThreadingHTTPServer(('127.0.0.1',0),agent.Handler);thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start();self.addCleanup(server.server_close);self.addCleanup(server.shutdown)
+        with patch.object(agent,'PORT',server.server_port),patch.object(agent,'ollama',return_value={'reply':'Plan','steps':[{'action':'mkdir','path':'httpdemo'}]}):
+            url=f'http://127.0.0.1:{server.server_port}'
+            def post(path,body,authorized=True):
+                headers={'Content-Type':'application/json'}
+                if authorized:headers['X-Victor-Token']=agent.TOKEN
+                return json.load(urllib.request.urlopen(urllib.request.Request(url+path,data=json.dumps(body).encode(),headers=headers),timeout=5))
+            with self.assertRaises(urllib.error.HTTPError) as e:post('/api/plan',{'task':'Make a folder'},False)
+            self.assertEqual(e.exception.code,403)
+            self.assertIn(agent.TOKEN,urllib.request.urlopen(url,timeout=5).read().decode())
+            plan=post('/api/plan',{'task':'Make folder'});self.assertFalse((self.work/'httpdemo').exists());self.assertTrue(post('/api/approve',{'plan_id':plan['plan_id']})['ok']);self.assertTrue((self.work/'httpdemo').is_dir())
+
+if __name__=='__main__':unittest.main()

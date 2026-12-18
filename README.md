@@ -1,32 +1,39 @@
-# VICTOR AI ASSISTANT — Sovereign Edition
+# VICTOR — Local Agent v0.2
 
-A fresh Windows desktop agent foundation with an emerald-black Doctor Doom-inspired command center, original animated vector artwork, local AI planning and explicit execution approval.
+This prototype preserves the approved small ARC Reactor HTML interface and embeds its existing background. It runs as a local web application in the default Windows browser, not a native EXE. Keep it for personal use; the supplied character artwork is not licensed by this project for redistribution.
 
-## Quick start
+## Start on Windows
+1. Clone this repository once using Git for Windows: `git clone https://github.com/VISHNUVS-1315/VICTOR-AI-ASSISTANT.git`. Open the cloned folder.
+2. Install Python 3.10+ and Ollama if needed. Start Ollama. In PowerShell, run `ollama list`. If `qwen3.5:9b` is missing, run `ollama pull qwen3.5:9b` (requires internet for the initial download). If the model tag is unavailable, set `$env:VICTOR_MODEL = 'your-installed-model:tag'` in PowerShell and run `python agent.py` from the cloned folder instead.
+3. Double-click `start-victor.bat`, or run `python agent.py`. Open `http://127.0.0.1:8769/` if the browser does not launch. Do not open `index.html` directly: the server injects the session token and serves the API.
+4. ONLINE means Ollama reports the configured model is installed. Click it for status and task history. Typed chat and task planning use the real local model, not a demo. Click the plan's **Approve & implement** button to execute. Cancel or close the overlay as appropriate. Plans expire after 10 minutes. To stop the server, press Ctrl+C in its console.
 
-1. Install Python 3.11+ for Windows (with Tcl/Tk).
-2. Install/start Ollama separately. Run `ollama list` and choose an installed chat model. The default UI value is `qwen3.5:9b`; edit it if your installed tag differs.
-3. Clone this repo and double-click `start-victor.bat`, or run `python victor.py`.
-4. Use **Load demo** to test the application without Ollama, or enter a task and select **Generate rough plan**.
-5. Review the complete JSON preview (including proposed file contents) and click **Approve & implement**. Confirm execution. Inspect logs and open the workspace.
+## Try these commands
+- What is the difference between CAD and CAE? (chat reply)
+- Create a folder called `ProjectNotes` and a text file inside it called `ideas.txt` with three robotics project ideas. (preview, approve, and verify)
+- List the files in my Victor workspace.
+- Open Calculator. (Windows only)
 
-Files are created under your home directory in `VictorWorkspace`. Existing files are never overwritten by the agent. The demo is intentionally not repeatable until its existing README is manually removed or moved.
+Workspace: `%USERPROFILE%\VictorWorkspace`. The model can propose creating folders, writing new files, reading workspace text, listing folders, and launching a few fixed Windows apps. It cannot overwrite files, delete, run shell commands or generated programs, access arbitrary file paths, or elevate permissions. Approval is for exactly the server-stored plan, not arbitrary actions submitted by the browser. If a step fails, execution stops; previously completed steps remain. File writes are verified by reading bytes back. App launching is requested, not independently verified. Review generated file contents before approval; the model can make mistakes. Run as a standard Windows user. No always-on admin privileges.
 
-## Current functionality (v0.1)
+## Voice
+Replies use Windows System.Speech to generate real WAV audio on demand, played through the existing audio-reactive waveform. Installed Windows voices determine language and quality. Speech may fail on systems without the speech component; text remains available.
 
-- Native Tkinter desktop dashboard; emerald/black color scheme, animated rings and original hooded armored-mask portrait.
-- Local Ollama chat API; JSON task proposal with strict action validation.
-- Approved folder creation, new text/code file creation, directory listing and launch of Notepad, Calculator or Explorer.
-- File content verification; stop between steps; visible execution log. Failed or interrupted plans may leave completed steps on disk.
-- Separate **Admin console (UAC)** button opens an interactive elevated PowerShell if the user accepts Windows UAC. The model cannot execute commands there. Do not launch the whole application as administrator.
-- No paid API or Python package dependency. Model inference resource usage depends on Ollama and the model.
+For optional **offline voice commands**, install Vosk (`python -m pip install vosk`) in the same Python environment. Download and extract a compatible recognition model from https://alphacephei.com/vosk/models, then in PowerShell (change the example path):
 
-## Limitations
+```powershell
+$env:VICTOR_VOSK_MODEL = 'D:\models\vosk-model-small-en-us-0.15'
+python agent.py
+```
 
-This is an initial desktop agent, not a full computer-use agent. The rough plan is a structured preview, not a live application mockup. No general mouse/keyboard automation, voice, unrestricted shell, automated code execution, screen vision, or automatic installation yet. No custom trained model; the agent uses an existing local Ollama model. The artwork is vector-based, not official Marvel artwork. No Marvel affiliation.
+Press the mic, speak, and press again (or let 8 seconds elapse). Audio stays on the local server; transcribed text is placed in the input for review, then press send. Recognition language depends on the selected model. Microphone permission is required. Browser mic and Windows TTS were not tested on a Windows host here. No cloud speech service is required. Optional Vosk and its model are not bundled.
+
+## Data and limitations
+The local history of up to 100 tasks/replies is saved in `%USERPROFILE%\.victor-agent\history.json` (plain text); the last few turns are used as context. Stop the app and remove that file if you want to erase history. Set `VICTOR_WORKSPACE` and `VICTOR_DATA` environment variables to change locations. The server listens only on 127.0.0.1 and uses a random per-process token. Do not expose it publicly or run it as administrator. This is an initial bounded agent, not a full computer-use agent: screenshot understanding, mouse/keyboard automation, broad app control, automatic coding/test/debug loops and permission-gated administrator operations are future modules. The earlier v0.1 Tkinter source remains for reference; the new launcher runs agent.py. No local history or credentials should be committed.
 
 ## Tests
+`python -m unittest -v test_agent.py` runs local safety and execution tests using a mocked model. A real Ollama model and Windows hardware are required for an end-to-end device test.
 
-`python -m unittest -v`
+## Update without ZIP files
+Close the previous VICTOR server (Ctrl+C). Double-click `update-and-launch.bat` in the cloned repository to fast-forward main from origin, run the backend tests, and launch the app. It refuses to update with tracked local changes, does not force-reset, and stops on a pull or test failure. For offline use, run `start-victor.bat` without checking GitHub. For manual updates: `git pull --ff-only origin main`, then `python agent.py`. Updates need internet; inference uses the local Ollama model. Review the repository's changes before running code from it. Personal workspace/history live outside the repo and are not replaced by a pull.
 
-Windows CI is configured to compile the Python sources and test the bounded execution core. The interactive UI, Windows app launch, UAC and local model require manual testing on the target laptop.
