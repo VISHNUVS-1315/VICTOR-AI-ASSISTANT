@@ -53,7 +53,7 @@ def main():
             self.setWindowTitle('VICTOR')
             self.setWindowIcon(icon)
             self.resize(1280,800)
-            self.setMinimumSize(720,450)
+            self.setMinimumSize(800,500)
             self.setStyleSheet('QMainWindow { background: #030906; }')
             self.view=QWebEngineView(self)
             # Off-the-record profile: no persistent browsing cookies/cache.

@@ -105,4 +105,28 @@ class TestAgent(unittest.TestCase):
         self.assertIn('window.VictorUI.greet',ui)
         compile((root/'desktop_app.py').read_text(encoding='utf-8'),'desktop_app.py','exec')
 
+    def test_activity_progress(self):
+        ident='a'*32
+        with patch.object(agent,'ACTIVITIES',{}):
+            def work():
+                agent.progress('Executing','Step one',1,2)
+                return {'ok':True,'reply':'Done'}
+            result=agent.tracked(ident,work)
+            self.assertTrue(result['ok'])
+            row=agent.activity_snapshot(ident)
+            self.assertEqual(row['stage'],'Completed')
+            self.assertEqual(row['done'],1)
+            self.assertEqual(row['total'],2)
+            self.assertTrue(row['finished'])
+    def test_activity_cancel_before_auto_execution(self):
+        ident='b'*32
+        with patch.object(agent,'ACTIVITIES',{}):
+            def model(task):
+                agent.stop_activity(ident)
+                return {'reply':'Plan','steps':[{'action':'mkdir','path':'cancelled'}]}
+            with patch.object(agent,'ollama',side_effect=model):
+                with self.assertRaises(RuntimeError):
+                    agent.tracked(ident,lambda:agent.plan('Create folder',auto=True))
+            self.assertEqual(agent.activity_snapshot(ident)['stage'],'Stopped')
+
 if __name__=='__main__':unittest.main()

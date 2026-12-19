@@ -17,6 +17,56 @@ HISTORY=[]
 MODEL_LOCK=threading.Lock()
 EXEC_LOCK=threading.Lock()
 STOP_REQUEST=threading.Event()
+ACTIVITY_LOCK=threading.RLock()
+ACTIVITY_CONTEXT=threading.local()
+ACTIVITIES={}
+def progress(stage,message,done=None,total=None):
+    ident=getattr(ACTIVITY_CONTEXT,'ident',None)
+    if not ident:return
+    with ACTIVITY_LOCK:
+        row=ACTIVITIES.get(ident)
+        if not row:return
+        row['stage']=stage;row['message']=message
+        if done is not None:row['done']=done
+        if total is not None:row['total']=total
+        row['events'].append({'stage':stage,'message':message,'time':datetime.now().isoformat(timespec='seconds')})
+        row['events']=row['events'][-40:]
+
+def cancelled():
+    if STOP_REQUEST.is_set():return True
+    ident=getattr(ACTIVITY_CONTEXT,'ident',None)
+    with ACTIVITY_LOCK:return bool(ACTIVITIES.get(ident,{}).get('cancel'))
+
+def tracked(ident,fn):
+    if not isinstance(ident,str) or not re.fullmatch(r'[a-f0-9]{32}',ident):raise ValueError('Invalid activity identifier')
+    with ACTIVITY_LOCK:
+        if ident in ACTIVITIES:raise ValueError('Activity identifier already used')
+        if len(ACTIVITIES)>=40:
+            for k in list(ACTIVITIES):
+                if ACTIVITIES[k]['finished']:del ACTIVITIES[k]
+                if len(ACTIVITIES)<40:break
+        if len(ACTIVITIES)>=40:raise ValueError('Too many active requests')
+        ACTIVITIES[ident]={'stage':'Starting','message':'Request accepted','done':0,'total':0,'events':[],'cancel':False,'finished':False}
+    ACTIVITY_CONTEXT.ident=ident
+    try:
+        result=fn()
+        progress('Awaiting approval' if result.get('plan_id') else ('Stopped' if cancelled() else ('Failed' if result.get('ok') is False else 'Completed')),result.get('reply','Request finished')[:500])
+        return result
+    except Exception as exc:
+        progress('Stopped' if cancelled() else 'Failed',str(exc)[:500]);raise
+    finally:
+        with ACTIVITY_LOCK:ACTIVITIES[ident]['finished']=True
+        ACTIVITY_CONTEXT.ident=None
+
+def activity_snapshot(ident):
+    with ACTIVITY_LOCK:return copy.deepcopy(ACTIVITIES.get(ident,{}))
+
+def stop_activity(ident):
+    with ACTIVITY_LOCK:
+        row=ACTIVITIES.get(ident)
+        if not row or row['finished']:return False
+        row['cancel']=True;return True
+
 AUTO_ACTIONS={'mkdir','write_file','read_file','list_files','system_report','check_python','file_summary','repair_python'}
 MAX_BODY=600*1024
 APPS={'notepad':'notepad.exe','calculator':'calc.exe','explorer':'explorer.exe','paint':'mspaint.exe'}
@@ -93,7 +143,9 @@ def remember(task,reply,status):
 
 def plan(task,auto=False):
     if not isinstance(task,str) or not task.strip() or len(task)>12000: raise ValueError('Enter a command of 1–12,000 characters')
-    task=task.strip();obj=ollama(task)
+    task=task.strip();progress('Planning','Preparing an execution plan with the local model');obj=ollama(task)
+    if cancelled():raise RuntimeError('Task stopped before execution')
+    progress('Plan ready',f"Model returned {len(obj['steps'])} action(s)",0,len(obj['steps']))
     if auto is True and obj['steps'] and all(s['action'] in AUTO_ACTIONS for s in obj['steps']):
         return run_task(task,obj['steps'],obj['reply'],'Auto')
     if obj['steps']:
@@ -225,17 +277,24 @@ def save_report(task,mode,planned,results,ok,started,reply):
 
 def run_task(task,steps,description='',mode='Approved'):
     started=time.monotonic();results=[];ok=True
+    progress('Queued','Waiting for the execution engine',0,len(steps))
     with EXEC_LOCK:
-        STOP_REQUEST.clear()
+        progress('Executing','Execution started',0,len(steps))
         if any(s['action'] in desktop_ops.DESKTOP_ACTIONS for s in steps):
-            STOP_REQUEST.wait(5)
+            progress('Executing','Switch to the approved target window (5 seconds)')
+            for _ in range(50):
+                if cancelled():break
+                time.sleep(.1)
         for i,s in enumerate(steps,1):
-            if STOP_REQUEST.is_set():
+            if cancelled():
                 results.append({'step':i,'action':s['action'],'ok':False,'output':'Stopped by user before this action','seconds':0});ok=False;break
+            progress('Executing',f"Step {i}: {s['action'].replace('_',' ')}",i-1,len(steps))
             t=time.monotonic()
             try:results.append({'step':i,'action':s['action'],'ok':True,'output':run_step(s),'seconds':round(time.monotonic()-t,3)})
             except Exception as exc:
-                results.append({'step':i,'action':s['action'],'ok':False,'output':str(exc),'seconds':round(time.monotonic()-t,3)});ok=False;break
+                results.append({'step':i,'action':s['action'],'ok':False,'output':str(exc),'seconds':round(time.monotonic()-t,3)});ok=False;progress('Failed',f"Step {i} failed: {str(exc)[:250]}",i-1,len(steps));break
+            progress('Executing',f"Step {i} completed",i,len(steps))
+        progress('Reporting','Saving verified tool results')
         reply=('Completed all '+str(len(steps))+' actions.' if ok else 'Stopped at a failed action. Earlier changes remain.')
         report=save_report(task,mode,len(steps),results,ok,started,reply)
         remember(task,reply+' Report: '+report['id']+'\n'+'\n'.join(r['output'][:2000] for r in results),'Completed' if ok else 'Failed')
@@ -366,14 +425,19 @@ class Handler(BaseHTTPRequestHandler):
             size=int(self.headers.get('Content-Length','0'))
             if not 0<size<=MAX_BODY:raise ValueError('Invalid request size')
             obj=json.loads(self.rfile.read(size))
-            if self.path=='/api/plan':result=plan(obj.get('task'),auto=obj.get('auto') is True)
-            elif self.path=='/api/stop':STOP_REQUEST.set();result={'ok':True}
+            if self.path=='/api/plan':
+                fn=lambda:plan(obj.get('task'),auto=obj.get('auto') is True)
+                result=tracked(obj['activity_id'],fn) if obj.get('activity_id') else fn()
+            elif self.path=='/api/activity':result=activity_snapshot(obj.get('activity_id'))
+            elif self.path=='/api/stop':result={'ok':stop_activity(obj.get('activity_id'))}
             elif self.path=='/api/reports':result={'reports':list_reports()}
             elif self.path=='/api/schedules':
                 with SCHEDULE_LOCK:result={'schedules':load_schedules()}
             elif self.path=='/api/schedule/add':result=add_schedule(obj.get('action'),obj.get('minutes'),obj.get('path','.'))
             elif self.path=='/api/schedule/remove':result={'ok':remove_schedule(obj.get('id'))}
-            elif self.path=='/api/approve':result=execute(obj.get('plan_id'))
+            elif self.path=='/api/approve':
+                fn=lambda:execute(obj.get('plan_id'))
+                result=tracked(obj['activity_id'],fn) if obj.get('activity_id') else fn()
             elif self.path=='/api/cancel':
                 with LOCK:PENDING.pop(obj.get('plan_id'),None)
                 result={'ok':True}
@@ -419,7 +483,7 @@ def main():
     except OSError as exc:
         print(f'Cannot start VICTOR on port {PORT}: {exc}\nClose the previous VICTOR server with Ctrl+C, then launch again.',file=sys.stderr)
         sys.exit(1)
-    url=f'http://127.0.0.1:{PORT}/';print(f'VICTOR Arc Reactor v0.5 • {MODEL}\nWorkspace: {WORK}\nOpen {url}\nCtrl+C to stop')
+    url=f'http://127.0.0.1:{PORT}/';print(f'VICTOR Arc Reactor v0.6 • {MODEL}\nWorkspace: {WORK}\nOpen {url}\nCtrl+C to stop')
     if '--no-browser' not in sys.argv:threading.Timer(.5,lambda:webbrowser.open(url)).start()
     start_scheduler()
     try:server.serve_forever()
