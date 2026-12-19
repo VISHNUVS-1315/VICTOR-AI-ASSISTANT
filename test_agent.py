@@ -6,7 +6,7 @@ import agent
 class TestAgent(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
-        root=Path(self.tmp.name);self.work=root/'workspace';self.work.mkdir()
+        root=Path(self.tmp.name).resolve();self.work=root/'workspace';self.work.mkdir();self.work=self.work.resolve()
         p=patch.multiple(agent,WORK=self.work,DATA=root/'data',PENDING={},HISTORY=[]);p.start();self.addCleanup(p.stop)
     def test_path_boundaries(self):
         for path in ('../secret','C:/secret','/secret','a/../../b','a\\..\\b','CON.txt','foo:bar','foo.','a/..'):
@@ -64,5 +64,33 @@ class TestAgent(unittest.TestCase):
     def test_check_python_does_not_execute(self):
         f=self.work/'code.py';f.write_text("raise RuntimeError('not run')")
         self.assertIn('syntax check passed',agent.run_step({'action':'check_python','path':'code.py'}))
+
+    def test_desktop_requires_approval(self):
+        obj=agent.validate_plan({'reply':'Inspect','steps':[{'action':'desktop_inspect'}]})
+        with patch.object(agent,'ollama',return_value=obj):r=agent.plan('Inspect window',auto=True)
+        self.assertTrue(r['plan_id'])
+        for raw in ({'action':'desktop_click','window':'','x':12,'y':10},{'action':'desktop_key','window':'Notepad','key':'win+r'},{'action':'desktop_type','window':'Notepad','text':'line\ncommand'}):
+            with self.assertRaises(ValueError):agent.validate_plan({'reply':'Plan','steps':[raw]})
+    def test_repair_new_copy(self):
+        src=self.work/'broken.py';src.write_text('def broken(\n',encoding='utf-8')
+        step=agent.validate_plan({'reply':'repair','steps':[{'action':'repair_python','path':'broken.py','output_path':'fixed.py','request':'Fix syntax'}]})['steps'][0]
+        with patch.object(agent,'local_completion',side_effect=['def broken(', 'def broken():\n    return 1']):out=agent.run_step(step)
+        self.assertIn('2 attempt(s)',out);self.assertTrue((self.work/'fixed.py').exists());self.assertEqual(src.read_text(encoding='utf-8'),'def broken(\n')
+    def test_tests_require_separate_approval_and_hash(self):
+        f=self.work/'test_sample.py';f.write_text('import unittest\n',encoding='utf-8')
+        raw={'action':'run_tests','path':'test_sample.py'}
+        with self.assertRaises(ValueError):agent.validate_plan({'reply':'x','steps':[raw,{'action':'mkdir','path':'another'}]})
+        obj=agent.validate_plan({'reply':'test','steps':[raw]})
+        with patch.object(agent,'ollama',return_value=obj):r=agent.plan('Run trusted test',auto=True)
+        self.assertTrue(r['plan_id'])
+        f.write_text('changed',encoding='utf-8')
+        with self.assertRaises(RuntimeError):agent.run_step(obj['steps'][0])
+    def test_admin_requires_separate_approval(self):
+        with self.assertRaises(ValueError):agent.validate_plan({'reply':'x','steps':[{'action':'admin_console'},{'action':'desktop_inspect'}]})
+        obj=agent.validate_plan({'reply':'x','steps':[{'action':'admin_console'}]})
+        with patch.object(agent,'ollama',return_value=obj):self.assertTrue(agent.plan('admin console',auto=True)['plan_id'])
+    def test_screen_capture_is_not_auto(self):
+        obj=agent.validate_plan({'reply':'screen','steps':[{'action':'screen_analyze','question':'What error is shown?'}]})
+        with patch.object(agent,'ollama',return_value=obj):self.assertTrue(agent.plan('see screen',auto=True)['plan_id'])
 
 if __name__=='__main__':unittest.main()
