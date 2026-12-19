@@ -1,4 +1,4 @@
-# VICTOR — Local Agent v0.2.1
+# VICTOR — Local Agent v0.3
 
 This prototype preserves the approved small ARC Reactor HTML interface and embeds its existing background. It runs as a local web application in the default Windows browser, not a native EXE. Keep it for personal use; the supplied character artwork is not licensed by this project for redistribution.
 
@@ -39,4 +39,7 @@ Close the previous VICTOR server (Ctrl+C). Double-click `update-and-launch.bat` 
 
 
 ## Seeing an old interface?
-Close old VICTOR windows and stop the previous server with Ctrl+C. In this clone, run `git pull --ff-only origin main`, then `start-victor.bat`. Both entry points now launch the final HTML interface. The browser tab title reads `VICTOR — Arc Reactor v0.2.1`; open `http://127.0.0.1:8769/` and press Ctrl+F5 if an old page remains. Avoid launching a desktop shortcut that points to a different folder.
+Close old VICTOR windows and stop the previous server with Ctrl+C. In this clone, run `git pull --ff-only origin main`, then `start-victor.bat`. Both entry points now launch the final HTML interface. The browser tab title reads `VICTOR — Arc Reactor v0.3`; open `http://127.0.0.1:8769/` and press Ctrl+F5 if an old page remains. Avoid launching a desktop shortcut that points to a different folder.
+
+## v0.3 Auto Agent
+The default local model remains qwen3.5:9b. Auto-execute safe tasks is enabled by the visible checkbox; turn it off for a rough plan and approval every time. Auto tasks are limited to new workspace files/folders, reads and inventory, Python syntax checks (never executes generated code), and a laptop status report. Any plan containing app launching still needs explicit approval. Each run produces a persistent JSON report with actual tool outputs, timing, and success/failure in the local data directory's reports folder. Open ONLINE/status > Task reports to view or download reports; ONLINE/status > Automations creates or removes recurring read-only system or folder reports. Schedules persist locally and run only while the server is running; missed intervals are coalesced on restart. No unrestricted desktop control, admin elevation, external messages, or arbitrary shell execution. No additional LLM installation is needed. The UI still uses the approved small reactor and supplied background. Run `python -m unittest -v test_agent.py` for regression coverage. Windows voice, hardware monitoring, and actual model inference require device testing.

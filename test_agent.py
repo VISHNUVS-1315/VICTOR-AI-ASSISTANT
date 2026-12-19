@@ -46,4 +46,23 @@ class TestAgent(unittest.TestCase):
             self.assertIn(agent.TOKEN,urllib.request.urlopen(url,timeout=5).read().decode())
             plan=post('/api/plan',{'task':'Make folder'});self.assertFalse((self.work/'httpdemo').exists());self.assertTrue(post('/api/approve',{'plan_id':plan['plan_id']})['ok']);self.assertTrue((self.work/'httpdemo').is_dir())
 
+    def test_auto_report(self):
+        obj={'reply':'Plan','steps':[{'action':'mkdir','path':'auto'},{'action':'write_file','path':'auto/test.txt','content':'ok'}]}
+        with patch.object(agent,'ollama',return_value=agent.validate_plan(obj)):r=agent.plan('Create test',auto=True)
+        self.assertTrue(r['ok']);self.assertEqual(r['mode'],'Auto');self.assertEqual((self.work/'auto/test.txt').read_text(),'ok')
+        self.assertEqual(agent.list_reports()[0]['id'],r['id'])
+    def test_auto_does_not_launch_apps(self):
+        obj={'reply':'Plan','steps':[{'action':'open_app','app':'notepad'}]}
+        with patch.object(agent,'ollama',return_value=agent.validate_plan(obj)):r=agent.plan('Open notepad',auto=True)
+        self.assertTrue(r['plan_id'])
+    def test_schedule_fixed_readonly(self):
+        row=agent.add_schedule('file_summary',5,'.')
+        with self.assertRaises(ValueError):agent.add_schedule('open_app',5)
+        agent.tick_schedules(row['next_run']+1)
+        reports=agent.list_reports();self.assertEqual(reports[0]['mode'],'Scheduled');self.assertTrue(reports[0]['ok'])
+        self.assertTrue(agent.remove_schedule(row['id']))
+    def test_check_python_does_not_execute(self):
+        f=self.work/'code.py';f.write_text("raise RuntimeError('not run')")
+        self.assertIn('syntax check passed',agent.run_step({'action':'check_python','path':'code.py'}))
+
 if __name__=='__main__':unittest.main()
