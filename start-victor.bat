@@ -1,10 +1,17 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title VICTOR Arc Reactor v0.4
-echo VICTOR Arc Reactor v0.4
-echo Source directory: %CD%
 where python >nul 2>&1 || (echo Python 3.10 or newer is required. & pause & exit /b 1)
-where ollama >nul 2>&1 || echo Ollama is not on PATH. Install or start Ollama manually if needed.
-python "%~dp0agent.py"
-if errorlevel 1 pause
+set "PY=%~dp0.venv-native\Scripts\python.exe"
+if not exist "%PY%" (
+  echo First-time native desktop setup required.
+  call "%~dp0setup-native.bat"
+  if errorlevel 1 exit /b 1
+)
+"%PY%" -c "from PySide6.QtWebEngineWidgets import QWebEngineView" >nul 2>&1
+if errorlevel 1 (
+  echo Repairing desktop dependencies...
+  call "%~dp0setup-native.bat"
+  if errorlevel 1 exit /b 1
+)
+start "" "%~dp0.venv-native\Scripts\pythonw.exe" "%~dp0desktop_app.py"

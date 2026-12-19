@@ -389,7 +389,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:self.send(400,{'error':str(exc)[:500]})
     def log_message(self,fmt,*args):print('[VICTOR]',fmt%args)
 
-def main():
+def initialize():
     if sys.platform=='win32':
         import ctypes
         if ctypes.windll.shell32.IsUserAnAdmin():
@@ -399,14 +399,29 @@ def main():
         data=json.loads((DATA/'history.json').read_text(encoding='utf-8'))
         if isinstance(data,list):HISTORY.extend(h for h in data[-100:] if isinstance(h,dict))
     except (OSError,ValueError):pass
+
+def make_server(port=8769):
+    global PORT
+    server=ThreadingHTTPServer(('127.0.0.1',port),Handler)
+    PORT=server.server_port
+    return server
+
+def start_scheduler():
+    SCHEDULE_STOP.clear()
+    worker=threading.Thread(target=scheduler,daemon=True,name='VictorScheduler')
+    worker.start()
+    return worker
+
+def main():
+    initialize()
     try:
-        server=ThreadingHTTPServer(('127.0.0.1',PORT),Handler)
+        server=make_server()
     except OSError as exc:
         print(f'Cannot start VICTOR on port {PORT}: {exc}\nClose the previous VICTOR server with Ctrl+C, then launch again.',file=sys.stderr)
         sys.exit(1)
-    url=f'http://127.0.0.1:{PORT}/';print(f'VICTOR Arc Reactor v0.4 • {MODEL}\nWorkspace: {WORK}\nOpen {url}\nCtrl+C to stop')
+    url=f'http://127.0.0.1:{PORT}/';print(f'VICTOR Arc Reactor v0.5 • {MODEL}\nWorkspace: {WORK}\nOpen {url}\nCtrl+C to stop')
     if '--no-browser' not in sys.argv:threading.Timer(.5,lambda:webbrowser.open(url)).start()
-    SCHEDULE_STOP.clear();threading.Thread(target=scheduler,daemon=True,name='VictorScheduler').start()
+    start_scheduler()
     try:server.serve_forever()
     except KeyboardInterrupt:pass
     finally:SCHEDULE_STOP.set();server.server_close()

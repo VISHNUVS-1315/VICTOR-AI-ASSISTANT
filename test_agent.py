@@ -93,4 +93,16 @@ class TestAgent(unittest.TestCase):
         obj=agent.validate_plan({'reply':'screen','steps':[{'action':'screen_analyze','question':'What error is shown?'}]})
         with patch.object(agent,'ollama',return_value=obj):self.assertTrue(agent.plan('see screen',auto=True)['plan_id'])
 
+    def test_native_ephemeral_server(self):
+        with patch.object(agent,'PORT',agent.PORT):
+            server=agent.make_server(0)
+            try:self.assertEqual(agent.PORT,server.server_port);self.assertGreater(server.server_port,0)
+            finally:server.server_close()
+    def test_greeting_and_desktop_entrypoint_present(self):
+        root=Path(agent.ROOT)
+        ui=(root/'index.html').read_text(encoding='utf-8')
+        self.assertIn("Hello, I'm Victor. How can I help you?",ui)
+        self.assertIn('window.VictorUI.greet',ui)
+        compile((root/'desktop_app.py').read_text(encoding='utf-8'),'desktop_app.py','exec')
+
 if __name__=='__main__':unittest.main()

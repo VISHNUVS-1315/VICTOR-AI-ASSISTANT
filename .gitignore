@@ -5,3 +5,5 @@ __pycache__/
 .victor-agent/
 VictorWorkspace/
 *.log
+
+.venv-native/
